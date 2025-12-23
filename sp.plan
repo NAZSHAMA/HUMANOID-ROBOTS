@@ -1,0 +1,66 @@
+# Architectural Plan
+
+This document outlines the high-level architectural plan for the unified book project, as defined in `sp.constitution`.
+
+## 1. AI/Spec-Driven Book (Docusaurus)
+
+### 1.1. Technology Stack
+- **Framework:** Docusaurus
+- **Content:** Markdown (from `sp.task`)
+- **Deployment:** GitHub Pages
+
+### 1.2. Architecture
+- **Structure:** The book will be structured into modules and chapters, as defined in `sp.task`.
+- **Docusaurus Setup:** A standard Docusaurus project (`humanoid-robotics-book`) will be used.
+- **Content Integration:** The Markdown content from `sp.task` will be parsed and placed into the `docs` directory, with a corresponding sidebar structure.
+- **Deployment:** The Docusaurus `build` command will be used to generate static files, which will be deployed to the `gh-pages` branch of a GitHub repository.
+
+## 2. Integrated RAG Chatbot
+
+### 2.1. Technology Stack
+- **Backend Framework:** FastAPI (Python)
+- **Database:** Neon Serverless Postgres
+- **Vector Store:** Qdrant Cloud (Free Tier)
+- **LLM/Embeddings:** OpenAI (via Agents/ChatKit SDKs)
+- **Frontend:** A custom React component embedded within the Docusaurus site.
+
+### 2.2. Architecture
+The RAG chatbot will consist of three main components: a backend service, a vector database, and a frontend component.
+
+#### 2.2.1. Backend (FastAPI Service)
+- **Purpose:** To handle user queries, interact with the vector store and LLM, and provide responses.
+- **Endpoints:**
+    - `POST /chat`: Receives a user's question, retrieves relevant context from the vector store, queries the LLM with the question and context, and streams the response back.
+    - `POST /index`: An administrative endpoint to trigger the re-indexing of the book's content.
+- **Core Logic:**
+    - **Data Ingestion:** A script will parse the Markdown files from the Docusaurus `docs` directory, chunk the text, generate embeddings using OpenAI's API, and store them in the Qdrant vector database.
+    - **Retrieval:** When a query is received, the backend will generate an embedding for the query, search Qdrant for the most similar text chunks (the context).
+    - **Augmentation & Generation:** The backend will then format a prompt containing the original user query and the retrieved context, send it to an OpenAI model (e.g., GPT-4), and stream the generated answer to the frontend.
+
+#### 2.2.2. Vector Database (Qdrant)
+- **Purpose:** To store the vectorized content of the book for efficient similarity searching.
+- **Setup:** A free tier Qdrant Cloud instance will be provisioned.
+- **Collection:** A single collection will be created to store the text chunks and their corresponding embeddings.
+
+#### 2.2.3. Frontend (React Component in Docusaurus)
+- **Purpose:** To provide a user interface for the chatbot within the Docusaurus book.
+- **Implementation:**
+    - **"Swizzling" in Docusaurus:** The Docusaurus theme will be "swizzled" to wrap the main content area with a custom React component.
+    - **Chatbot UI:** This component will include a chat window, an input field, and a button to trigger the chat. It will also handle the display of the streaming response from the backend.
+    - **Text Selection Feature:** JavaScript will be used to detect when a user has selected text on the page. A "Chat about this" button will appear near the selection, and clicking it will send the selected text along with a user's query to the backend. The backend will then use this selected text as the primary context for the LLM query, bypassing the vector store retrieval for that specific interaction.
+
+### 2.3. Data Flow (RAG)
+1.  **Indexing (Offline):**
+    - `sp.task` content -> Docusaurus Markdown files.
+    - Script reads Markdown files, chunks text.
+    - OpenAI API generates embeddings for each chunk.
+    - Embeddings and text chunks are stored in Qdrant.
+2.  **Querying (Online):**
+    - User asks a question in the chat UI.
+    - Frontend sends the question to the FastAPI backend.
+    - Backend creates an embedding for the question.
+    - Backend queries Qdrant with the question embedding.
+    - Qdrant returns the most relevant text chunks (context).
+    - Backend sends the question + context to the OpenAI LLM.
+    - LLM generates an answer.
+    - Backend streams the answer back to the frontend UI.
